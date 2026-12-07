@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { Server } from "node:http";
 import { createApp } from "../server/app.ts";
-import { COOKIE, sessionToken, Throttle } from "../server/login-gate.ts";
+import { clientOf, COOKIE, sessionToken, Throttle } from "../server/login-gate.ts";
 import { CHAINS, upstreamQuery } from "../server/etherscan-proxy.ts";
 import { ETHERSCAN_MORPHO_CHAINS } from "../src/pipeline.ts";
 
@@ -78,6 +78,23 @@ describe("login gate", () => {
     for (let i = 0; i < 3; i++) expect((await login("wrong", b)).status).toBe(401);
     expect((await login("wrong", b)).status).toBe(429);
     expect((await login(PASSWORD, b)).status).toBe(429);
+  });
+
+  it("does not let a spoofed X-Forwarded-For reset the lockout", async () => {
+    const b = await start();
+    const attempt = (xff: string, password = "wrong") => fetch(b + "/login", { method: "POST", redirect: "manual", headers: { "content-type": "application/x-www-form-urlencoded", "x-forwarded-for": xff }, body: new URLSearchParams({ password }) });
+    for (let i = 0; i < 3; i++) expect((await attempt("1.1.1.1, 203.0.113.9")).status).toBe(401);
+    expect((await attempt("1.1.1.1, 203.0.113.9")).status).toBe(429);
+    expect((await attempt("9.9.9.9, 203.0.113.9")).status).toBe(429);
+    expect((await attempt("9.9.9.9, 203.0.113.9", PASSWORD)).status).toBe(429);
+    expect((await attempt("1.1.1.1, 198.51.100.7")).status).toBe(401);
+  });
+
+  it("keys clients on the rightmost X-Forwarded-For entry, then X-Real-IP, then the socket peer", () => {
+    const req = (h: Record<string, string>) => ({ get: (n: string) => h[n.toLowerCase()], socket: { remoteAddress: "10.0.0.1" } }) as unknown as Parameters<typeof clientOf>[0];
+    expect(clientOf(req({ "x-forwarded-for": "1.1.1.1, 203.0.113.9", "x-real-ip": "198.51.100.1" }))).toBe("203.0.113.9");
+    expect(clientOf(req({ "x-forwarded-for": " , ", "x-real-ip": "198.51.100.1" }))).toBe("198.51.100.1");
+    expect(clientOf(req({}))).toBe("10.0.0.1");
   });
 
   it("logout clears the cookie", async () => {

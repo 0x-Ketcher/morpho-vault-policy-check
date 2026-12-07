@@ -45,9 +45,10 @@ function sessionCookie(password: string, secure: boolean): string {
 }
 const clearCookie = `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`;
 
-/** The client address as Railway's edge saw it; X-Forwarded-For's first entry is client-supplied and not trusted. */
-export function clientOf(req: Request): string {
-  return String(req.get("x-real-ip") ?? req.socket.remoteAddress ?? "?");
+/** The client address: Railway's edge appends the caller to X-Forwarded-For, so only the rightmost entry is trusted. */
+export function clientOf(req: Pick<Request, "get" | "socket">): string {
+  const xff = (req.get("x-forwarded-for") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  return xff.at(-1) ?? req.get("x-real-ip")?.trim() ?? req.socket.remoteAddress ?? "?";
 }
 
 /** Failed attempts per client in a 10-minute window; locked out after 10. */
