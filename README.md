@@ -113,7 +113,9 @@ npm run dev                                                          # the page 
 npm test                                                             # 67 tests: rules, parsers, rate-limit keys, recorded verdicts, no personal names
 ```
 
-No key is needed. With `ETHERSCAN_API_KEY` in a git-ignored `.env`, Etherscan becomes the failover node; on the deployed page it is reached through the server's proxy route, which forwards only a short allow-list of read-only calls, so the page never carries a key.
+No key is needed. With `ETHERSCAN_API_KEY` in a git-ignored `.env`, Etherscan becomes the failover node; on the deployed page it is reached through the server's proxy route, which forwards only the four read-only `proxy` calls the page makes, with every parameter checked, so the page never carries a key.
+
+The deployed page is behind a login: set `CHECKER_PASSWORD` on the server and visitors sign in once per browser (Basic auth with the same password works for scripts). `/api/health` stays open for Railway's health check. Without `CHECKER_PASSWORD` the page is open and the Etherscan proxy is off.
 
 Four things are baked into the page at build time and refreshed only by an update: the label tables, the vault list, the Safe-signer table and the generated docs. `npm run update` refreshes them in order and prints what changed; `docs/UPDATE.md` says when to run it, how to handle pending spells from the forum, what to look at in the diff, and how to push and deploy. Nothing runs on a schedule; the page shows a banner when a source repository has moved since the last update. Deploys are manual: after a push, Railway's "Deploy Latest Commit".
 
