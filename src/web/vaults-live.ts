@@ -1,39 +1,62 @@
 import { providers, labels } from "./data.ts";
 import type { SkyVault } from "./data.ts";
+import { MorphoApi } from "../sources/morpho-api/client.ts";
 
 type Group = { prime: string; exposureUsd: number; vaults: SkyVault[] };
-const API = providers.morphoApi;
-const gql = async (query: string, variables: Record<string, unknown>) => {
-  const r = await fetch(API, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ query, variables }) });
-  const b = (await r.json()) as { data?: any; errors?: { message: string }[] };
-  if (b.errors?.length) throw new Error(b.errors[0].message);
-  return b.data;
-};
+const api = new MorphoApi(providers.morphoApi);
+const CACHE_KEY = "vault-numbers-v1", TTL = 10 * 60_000; // Morpho limits calls per IP: one refresh per ten minutes per browser
+
+type Numbers = { tvl: Record<string, number>; exposure: Record<string, Record<string, number>> };
+const vkey = (chainId: number, address: string) => `${chainId}:${address.toLowerCase()}`;
+
+/** TVL per vault and Prime exposure per vault, in USD at Morpho's asset prices. */
+async function readNumbers(all: SkyVault[]): Promise<Numbers> {
+  const tvl: Record<string, number> = {}, exposure: Record<string, Record<string, number>> = {};
+  const usdPerUnit = new Map<string, number>(); // vault key -> USD per raw asset unit
+  for (const v of all) {
+    const sel = `${v.chainId}:${v.address}`;
+    const d = await api.get<{ data: { asset: { address: string; decimals: number } } }>(`/v0/${v.version === "v2" ? "vaults-v2" : "vaults-v1"}/${sel}`);
+    if (!d) continue;
+    const px = await api.price(v.chainId, d.data.asset.address);
+    const total = await api.totalAssets(v.address, v.chainId, v.version === "v2" ? "v2" : "v1.1");
+    if (px === undefined) continue;
+    const unit = px / 10 ** d.data.asset.decimals;
+    usdPerUnit.set(vkey(v.chainId, v.address), unit);
+    if (total) tvl[vkey(v.chainId, v.address)] = Number(total) * unit;
+  }
+  // positions of every Prime ALM proxy on a chain that carries listed vaults, only in the vault versions listed there
+  const versionsByChain = new Map<number, Set<string>>();
+  for (const v of all) (versionsByChain.get(v.chainId) ?? versionsByChain.set(v.chainId, new Set()).get(v.chainId)!).add(v.version);
+  const proxies = (labels.data.registry?.entries ?? []).filter((e) => e.role === "almProxy" && versionsByChain.has(e.chainId));
+  for (const p of proxies) for (const version of versionsByChain.get(p.chainId)!) {
+    for (const x of await api.positions(p.address, p.chainId, version === "v2" ? "v2" : "v1.1")) {
+      const k = vkey(p.chainId, x.vault_address), unit = usdPerUnit.get(k);
+      if (unit === undefined) continue;
+      const e = (exposure[k] ??= {});
+      e[p.prime] = (e[p.prime] ?? 0) + Number(x.assets) * unit;
+    }
+  }
+  return { tvl, exposure };
+}
 
 /** Refreshes TVL and Prime exposure for the listed vaults from the Morpho API, keeping the committed snapshot as the fallback. */
 export async function refreshVaultNumbers(groups: Group[]): Promise<Group[]> {
   const all = groups.flatMap((g) => g.vaults);
-  const addrs = [...new Set(all.map((v) => v.address))];
-  const d = await gql(`query($a: [String!]) { v2: vaultV2s(where: { address_in: $a }) { items { address chain { id } totalAssetsUsd } } v1: vaults(where: { address_in: $a }) { items { address chain { id } state { totalAssetsUsd } } } }`, { a: addrs });
-  const tvl = new Map<string, number>();
-  for (const v of d.v2.items) tvl.set(`${v.chain.id}:${v.address.toLowerCase()}`, Number(v.totalAssetsUsd ?? 0));
-  for (const v of d.v1.items) tvl.set(`${v.chain.id}:${v.address.toLowerCase()}`, Number(v.state?.totalAssetsUsd ?? 0));
-  const exposure = new Map<string, Record<string, number>>();
-  const proxies = (labels.data.registry?.entries ?? []).filter((e) => e.role === "almProxy");
-  await Promise.all(proxies.map(async (p) => {
-    try {
-      const r = await gql(`query($a: String!, $c: Int!) { userByAddress(address: $a, chainId: $c) { vaultPositions { vault { address } state { assetsUsd } } vaultV2Positions { vault { address } assetsUsd } } }`, { a: p.address, c: p.chainId });
-      const pos = [...(r.userByAddress?.vaultPositions ?? []).map((x: any) => ({ a: x.vault.address, usd: Number(x.state?.assetsUsd ?? 0) })), ...(r.userByAddress?.vaultV2Positions ?? []).map((x: any) => ({ a: x.vault.address, usd: Number(x.assetsUsd ?? 0) }))];
-      for (const x of pos) { const k = `${p.chainId}:${x.a.toLowerCase()}`; const e = exposure.get(k) ?? {}; e[p.prime] = (e[p.prime] ?? 0) + x.usd; exposure.set(k, e); }
-    } catch { /* unknown user: no positions */ }
-  }));
+  let n: Numbers | null = null;
+  try { const c = JSON.parse(localStorage.getItem(CACHE_KEY) ?? "null") as { at: number; n: Numbers } | null; if (c && Date.now() - c.at < TTL) n = c.n; } catch { /* no storage */ }
+  if (!n) {
+    n = await readNumbers(all);
+    try { localStorage.setItem(CACHE_KEY, JSON.stringify({ at: Date.now(), n })); } catch { /* no storage */ }
+  }
+  const { tvl, exposure } = n;
+  const anyExposure = Object.keys(exposure).length > 0;
   const fresh = groups.map((g) => ({
     ...g,
     vaults: g.vaults.map((v) => {
-      const k = `${v.chainId}:${v.address.toLowerCase()}`;
-      const byPrime = exposure.get(k) ?? {};
+      const k = vkey(v.chainId, v.address);
+      const byPrime = Object.fromEntries(Object.entries(exposure[k] ?? {}).map(([pr, x]) => [pr, Math.round(x)]));
       const exp = Object.values(byPrime).reduce((s, x) => s + x, 0);
-      return { ...v, tvlUsd: tvl.get(k) ?? v.tvlUsd, exposureUsd: exposure.size ? Math.round(exp) : v.exposureUsd, exposureByPrime: exposure.size ? byPrime : v.exposureByPrime };
+      return { ...v, tvlUsd: tvl[k] ?? v.tvlUsd, exposureUsd: anyExposure ? exp : v.exposureUsd, exposureByPrime: anyExposure ? byPrime : v.exposureByPrime };
     }).sort((a, b) => (g.prime === "Skybase" ? b.tvlUsd - a.tvlUsd : b.exposureUsd - a.exposureUsd || b.tvlUsd - a.tvlUsd)),
   }));
   for (const g of fresh) g.exposureUsd = g.vaults.reduce((s, v) => s + v.exposureUsd, 0);

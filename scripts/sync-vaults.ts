@@ -5,8 +5,12 @@
  *   - a scheduled spell is about to onboard (config/vault-overrides.json, citing the spell proposal), or
  *   - Sky Money (Morpho's curator registry) owns or curates it and Morpho lists it (Skybase's own vaults).
  * Governance ownership, registry constants and Atlas mentions are recorded as sources but do not list a vault on their own.
- * Sources: the Morpho API for the vault universe, positions and TVL; the registries for RateLimits, ALM proxies and
- * governance addresses; chain state for the rate limits; the Atlas and the curator registry for the rest.
+ * The vault universe per chain: every vault Morpho lists, every vault the factories' creation events name where an
+ * explorer serves them (Ethereum through Etherscan, Robinhood through its official node), and every address a public
+ * source already names (registries, Atlas, Prime positions, the current list, pending spells) that the factory confirms.
+ * Owner, curator and asset come from chain state. Sources: the Morpho API for listed vaults, positions and TVL; the
+ * registries for RateLimits, ALM proxies and governance addresses; chain state for the rate limits; the Atlas and the
+ * curator registry for the rest.
  * The file is rewritten only when membership, status or sources change; TVL and exposure are a snapshot that the
  * page refreshes live. `--check` exits 1 when membership changed.
  */
@@ -14,7 +18,7 @@ import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { getAddress, type Abi } from "viem";
 import { loadPolicy, loadProviders, loadLabels, loadEnv, p } from "../src/node/load.ts";
 import { MorphoApi } from "../src/sources/morpho-api/client.ts";
-import { rateLimitsAbi } from "../src/sources/onchain/abis.ts";
+import { rateLimitsAbi, vaultV2Abi, metaMorphoAbi, vaultV2FactoryAbi, metaMorphoFactoryAbi } from "../src/sources/onchain/abis.ts";
 import { makeReader, ETHERSCAN_MORPHO_CHAINS } from "../src/pipeline.ts";
 import { depositRateLimitKey, pauDepositRateLimitKey } from "../src/sources/onchain/vault.ts";
 
@@ -40,21 +44,67 @@ export interface SkyVault {
   relations: string[]; sources: string[]; status: string;
 }
 type U = { address: string; chainId: number; version: "v2" | "v1.1"; name: string; symbol: string; asset?: string; assetAddress?: string; decimals?: number; tvlUsd: number; owner?: string; curator?: string; listed?: boolean };
+type Reader = NonNullable<ReturnType<typeof makeReader>>;
 
-async function universe(chainId: number): Promise<U[]> {
-  const out: U[] = [];
-  for (const [kind, q, pick] of [
-    ["v2", "vaultV2s", (v: any): U => ({ address: getAddress(v.address), chainId, version: "v2", name: v.name, symbol: v.symbol, asset: v.asset?.symbol, assetAddress: v.asset?.address, decimals: v.asset?.decimals, tvlUsd: Number(v.totalAssetsUsd ?? 0), owner: v.owner?.address, curator: v.curator?.address, listed: v.listed === true })],
-    ["v1.1", "vaults", (v: any): U => ({ address: getAddress(v.address), chainId, version: "v1.1", name: v.name, symbol: v.symbol, asset: v.asset?.symbol, assetAddress: v.asset?.address, decimals: v.asset?.decimals, tvlUsd: Number(v.state?.totalAssetsUsd ?? 0), owner: v.state?.owner, curator: v.state?.curator, listed: v.listed === true })],
-  ] as const) {
-    for (let skip = 0; ; skip += 500) {
-      const fields = kind === "v2" ? "address name symbol listed asset { address symbol decimals } totalAssetsUsd owner { address } curator { address }" : "address name symbol listed asset { address symbol decimals } state { totalAssetsUsd owner curator }";
-      const d = await api.gql<any>(`query($c: [Int!], $skip: Int) { r: ${q}(where: { chainId_in: $c }, first: 500, skip: $skip) { items { ${fields} } pageInfo { countTotal } } }`, { c: [chainId], skip });
-      for (const v of d.r.items) out.push(pick(v));
-      if (skip + 500 >= d.r.pageInfo.countTotal) break;
+const CREATE_V2 = "0x341ce009267aa0d78cc12b34155e223904a51ed49d144beb6eb8be87813edb4e"; // CreateVaultV2(address,address,bytes32,address): vault in topic 3
+const CREATE_MM = "0xed8c95d05909b0f217f3e68171ef917df4b278d5addfe4dda888e90279be7d1d"; // CreateMetaMorpho(address,address,address,uint256,address,string,string,bytes32): vault in topic 1
+const ROBINHOOD_NODE = "https://rpc.mainnet.chain.robinhood.com"; // serves logs over 10M-block windows; the public node refuses history
+/** Vault addresses in a factory's creation events, or null when no source serves that chain's logs. */
+async function creationEvents(chainId: number, factory: string, topic0: string, topicIndex: number): Promise<string[] | null> {
+  const out: { topics: string[] }[] = [];
+  if (chainId === 1 && etherscanKey) {
+    for (let page = 1; page < 20; page++) {
+      await new Promise((r) => setTimeout(r, 400)); // the key's plan allows 3 calls a second
+      const r = (await (await fetch(`${providers.etherscan.api}?chainid=1&module=logs&action=getLogs&address=${factory}&topic0=${topic0}&fromBlock=0&toBlock=latest&page=${page}&offset=1000&apikey=${etherscanKey}`)).json()) as { result: { topics: string[] }[] | string };
+      if (typeof r.result === "string") { if (/No records/i.test(r.result)) break; throw new Error(`Etherscan logs for factory ${factory}: ${r.result}`); }
+      out.push(...r.result);
+      if (r.result.length < 1000) break;
     }
+  } else if (chainId === 4663) {
+    const rpc = async (method: string, params: unknown[]) => { const r = (await (await fetch(ROBINHOOD_NODE, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) })).json()) as { result?: any; error?: { message: string } }; if (r.error || r.result === undefined) throw new Error(`Robinhood node ${method}: ${r.error?.message ?? "no result"}`); return r.result; };
+    const latest = parseInt(await rpc("eth_blockNumber", []), 16), step = 10_000_000;
+    for (let from = 0; from <= latest; from += step) out.push(...(await rpc("eth_getLogs", [{ address: factory, topics: [topic0], fromBlock: `0x${from.toString(16)}`, toBlock: `0x${Math.min(from + step - 1, latest).toString(16)}` }])));
+  } else return null;
+  return [...new Set(out.map((l) => l.topics[topicIndex]).filter(Boolean).map((t) => getAddress(`0x${t.slice(26)}`)))];
+}
+
+/** Every Morpho vault this run can see on a chain, with owner, curator and asset read on-chain. */
+async function universe(chainId: number, reader: Reader, named: string[]): Promise<U[]> {
+  const found = new Map<string, U>(); // lower address -> vault
+  const factories = { v2: new Set<string>(), v1: new Set<string>() };
+  const put = (address: string, version: "v2" | "v1.1", extra: Partial<U> = {}) => { const k = address.toLowerCase(); if (!found.has(k)) found.set(k, { address: getAddress(address), chainId, version, name: "", symbol: "", tvlUsd: 0, ...extra }); };
+  // 1. vaults Morpho lists in its app, which also names the factories in use on this chain
+  for (const version of ["v2", "v1.1"] as const) for (const v of await api.listedVaults(chainId, version)) {
+    (version === "v2" ? factories.v2 : factories.v1).add(getAddress(v.factory_address));
+    put(v.vault_address, version, { name: v.name, symbol: v.symbol, assetAddress: v.asset_address, owner: v.owner, curator: v.curator, listed: true });
   }
-  return out;
+  const listed = found.size;
+  // 2. every vault the factories created, where an explorer serves the logs
+  let fromEvents = 0; let eventsServed = true;
+  for (const [set, version, topic0, idx] of [[factories.v2, "v2", CREATE_V2, 3], [factories.v1, "v1.1", CREATE_MM, 1]] as const) for (const f of set) {
+    const addrs = await creationEvents(chainId, f, topic0, idx);
+    if (addrs === null) { eventsServed = false; continue; }
+    for (const a of addrs) { if (!found.has(a.toLowerCase())) fromEvents++; put(a, version); }
+  }
+  // 3. addresses public sources already name, kept when a factory confirms the address is its vault
+  const candidates = [...new Set(named.map((a) => a.toLowerCase()))].filter((a) => !found.has(a));
+  const calls = candidates.flatMap((a) => [
+    ...[...factories.v2].map((f) => ({ key: `${a}|v2|${f}`, address: f as `0x${string}`, abi: vaultV2FactoryAbi as Abi, functionName: "isVaultV2", args: [getAddress(a)] })),
+    ...[...factories.v1].map((f) => ({ key: `${a}|v1.1|${f}`, address: f as `0x${string}`, abi: metaMorphoFactoryAbi as Abi, functionName: "isMetaMorpho", args: [getAddress(a)] })),
+  ]);
+  const conf = calls.length ? await reader.read(calls) : {};
+  let fromNamed = 0;
+  for (const c of calls) if (conf[c.key]?.ok && conf[c.key].value === true && !found.has(c.key.split("|")[0])) { put(c.key.split("|")[0], c.key.split("|")[1] as "v2" | "v1.1"); fromNamed++; }
+  // owner, curator and asset of every vault Morpho does not list, from the vault itself
+  const unlisted = [...found.values()].filter((u) => !u.listed);
+  const reads = unlisted.flatMap((u) => (["owner", "curator", "asset"] as const).map((fn) => ({ key: `${u.address.toLowerCase()}|${fn}`, address: u.address as `0x${string}`, abi: (u.version === "v2" ? vaultV2Abi : metaMorphoAbi) as Abi, functionName: fn, args: [] })));
+  const res = reads.length ? await reader.read(reads) : {};
+  for (const u of unlisted) {
+    const v = (fn: string) => { const r = res[`${u.address.toLowerCase()}|${fn}`]; return r?.ok ? (r.value as string) : undefined; };
+    u.owner = v("owner"); u.curator = v("curator"); u.assetAddress = v("asset");
+  }
+  console.log(`  universe: ${found.size} vaults (${listed} Morpho-listed, ${fromEvents} more from factory creation events${eventsServed ? "" : " [no explorer serves this chain's creation events: unlisted vaults are covered only when a public source names them]"}, ${fromNamed} more named by public sources)`);
+  return [...found.values()];
 }
 
 const vaults = new Map<string, SkyVault>();
@@ -67,14 +117,26 @@ const ensure = (u: U): SkyVault => {
 };
 const add = (v: SkyVault, relation: string, source: string) => { if (!v.relations.includes(relation)) v.relations.push(relation); if (!v.sources.includes(source)) v.sources.push(source); };
 
+const price = async (chainId: number, u: U) => (u.assetAddress ? await api.price(chainId, u.assetAddress) : undefined);
+const decimalsOf = async (chainId: number, u: U) => u.decimals ?? (u.assetAddress ? (await api.token(chainId, u.assetAddress))?.decimals : undefined);
+const atlasAddrs = (labels.data.atlas?.entries ?? []).map((e) => e.address);
+const prevList = existsSync(p("config/sky-vaults.json")) ? (JSON.parse(readFileSync(p("config/sky-vaults.json"), "utf8")) as { groups: { vaults: { chainId: number; address: string }[] }[] }).groups.flatMap((g) => g.vaults) : [];
+const pendingList = (existsSync(p("config/vault-overrides.json")) ? (JSON.parse(readFileSync(p("config/vault-overrides.json"), "utf8")) as { pending?: { chainId: number; address: string }[] }).pending ?? [] : []);
+
 for (const chainId of CHAINS) {
-  const all = await universe(chainId);
+  const reader = makeReader(deps, chainId);
+  if (!reader) { console.log(`${chainName(chainId)}: no on-chain provider; skipped`); continue; }
+  // Prime positions first: a vault a Prime holds is a candidate even when Morpho does not list it
+  const positions: { prime: string; constant: string; vault: string; assets: string }[] = [];
+  for (const pr of reg.filter((e) => e.role === "almProxy" && e.chainId === chainId)) {
+    for (const version of ["v2", "v1.1"] as const) for (const x of await api.positions(pr.address, chainId, version)) positions.push({ prime: pr.prime, constant: pr.constant, vault: x.vault_address, assets: x.assets });
+  }
+  const named = [...reg.filter((e) => e.chainId === chainId).map((e) => e.address), ...atlasAddrs, ...prevList.filter((v) => v.chainId === chainId).map((v) => v.address), ...pendingList.filter((v) => v.chainId === chainId).map((v) => v.address), ...positions.map((x) => x.vault)];
+  const all = await universe(chainId, reader, named);
   for (const u of all) universeAll.set(key(chainId, u.address), u);
   const byAddr = new Map(all.map((u) => [u.address.toLowerCase(), u]));
   console.log(`${chainName(chainId)}: ${all.length} Morpho vaults in the API universe`);
   // 1. allocatable: deposit rate limit on a Prime's RateLimits contract
-  const reader = makeReader(deps, chainId);
-  if (!reader) { console.log(`  no on-chain provider for chain ${chainId}; rate limits not scanned`); continue; }
   for (const rl of reg.filter((e) => e.role === "almRateLimits" && e.chainId === chainId)) {
     // two key forms are in use: the ALM contracts hash (prefix, vault); the Diamond PAU contracts hash (prefix, asset, vault)
     const calls = all.flatMap((u) => [
@@ -96,24 +158,15 @@ for (const chainId of CHAINS) {
     }
     console.log(`  ${rl.prime} ${rl.constant}: ${n} vaults allocatable (block ${reader.block} via ${reader.primaryLabel})`);
   }
-  // 2. exposure: ALM proxy positions
-  for (const pr of reg.filter((e) => e.role === "almProxy" && e.chainId === chainId)) {
-    try {
-      const d = await api.gql<any>(`query($a: String!, $c: Int!) { userByAddress(address: $a, chainId: $c) { vaultPositions { vault { address } state { assetsUsd } } vaultV2Positions { vault { address } assetsUsd } } }`, { a: pr.address, c: chainId });
-      const pos = [...(d.userByAddress?.vaultPositions ?? []).map((x: any) => ({ a: x.vault.address, usd: Number(x.state?.assetsUsd ?? 0) })), ...(d.userByAddress?.vaultV2Positions ?? []).map((x: any) => ({ a: x.vault.address, usd: Number(x.assetsUsd ?? 0) }))];
-      for (const x of pos) {
-        if (x.usd < 1) continue;
-        const u = byAddr.get(x.a.toLowerCase()); if (!u) continue;
-        const v = ensure(u);
-        v.exposureByPrime[pr.prime] = Math.round((v.exposureByPrime[pr.prime] ?? 0) + x.usd);
-        add(v, "exposure", `${pr.prime} ${pr.constant} holds a position (Morpho API)`);
-      }
-    } catch (e) {
-      // "not found" is the API's answer for an address it has never seen: no positions. Anything else is a failed read,
-      // and a failed read is not "no position": stop here rather than write a list that silently drops a vault.
-      if (/not found/i.test((e as Error).message)) continue;
-      throw new Error(`positions of ${pr.prime} ${pr.constant} on chain ${chainId} could not be read (${(e as Error).message.slice(0, 120)}); list not written`);
-    }
+  // 2. exposure: ALM proxy positions (Morpho API, in asset units; USD at Morpho's asset price)
+  for (const x of positions) {
+    const u = byAddr.get(x.vault.toLowerCase()); if (!u) continue;
+    const dec = await decimalsOf(chainId, u), px = await price(chainId, u);
+    const usd = dec === undefined || px === undefined ? 0 : (Number(x.assets) / 10 ** dec) * px;
+    if (usd < 1) continue;
+    const v = ensure(u);
+    v.exposureByPrime[x.prime] = Math.round((v.exposureByPrime[x.prime] ?? 0) + usd);
+    add(v, "exposure", `${x.prime} ${x.constant} holds a position (Morpho API)`);
   }
   // 3. governance and curation from the universe's own owner/curator fields
   const gov = new Map(reg.filter((e) => (e.role === "subproxy" || e.role === "executor") && e.chainId === chainId).map((e) => [e.address.toLowerCase(), e]));
@@ -153,6 +206,16 @@ for (const o of pending) {
 for (const [k, v] of [...vaults]) {
   const keep = v.allocatable.length > 0 || Object.values(v.exposureByPrime).some((x) => x >= 1) || v.relations.includes("pending") || v.prime === "Skybase";
   if (!keep) vaults.delete(k);
+}
+
+// name, symbol, asset and TVL of every listed vault, from the Morpho API's single-vault routes (they serve unlisted vaults too)
+for (const v of vaults.values()) {
+  const sel = `${v.chainId}:${v.address}`;
+  const d = await api.get<{ data: { name: string; symbol: string; asset: { address: string; symbol: string; decimals: number } } }>(`/v0/${v.version === "v2" ? "vaults-v2" : "vaults-v1"}/${sel}`);
+  if (!d) { console.log(`  ${v.address} on chain ${v.chainId}: the Morpho API does not index it; name and TVL left empty`); continue; }
+  v.name = d.data.name; v.symbol = d.data.symbol; v.asset = d.data.asset.symbol; v.decimals = d.data.asset.decimals;
+  const total = await api.totalAssets(v.address, v.chainId, v.version), px = await api.price(v.chainId, d.data.asset.address);
+  v.tvlUsd = total && px !== undefined ? Math.round((Number(total) / 10 ** d.data.asset.decimals) * px) : 0;
 }
 
 // primary Prime, exposure total, status

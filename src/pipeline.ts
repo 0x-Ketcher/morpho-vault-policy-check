@@ -43,7 +43,7 @@ export function makeReader(deps: Deps, chainId: number): OnchainReader | null {
 }
 
 export async function findCandidates(deps: Deps, address: string): Promise<FoundVault[]> {
-  return deps.api.findVault(normalizeAddress(address));
+  return deps.api.findVault(normalizeAddress(address), deps.providers.morphoChains.ids);
 }
 
 export async function checkVault(deps: Deps, address: string, chainId?: number): Promise<Report> {
@@ -51,8 +51,7 @@ export async function checkVault(deps: Deps, address: string, chainId?: number):
   const vault = normalizeAddress(address);
 
   log("Looking the address up on every chain the Morpho API indexes...");
-  let found = await deps.api.findVault(vault);
-  if (chainId !== undefined) found = found.filter((f) => f.chainId === chainId);
+  const found = await deps.api.findVault(vault, chainId !== undefined ? [chainId] : deps.providers.morphoChains.ids);
   if (found.length === 0) {
     if (chainId === undefined) throw new Error(`The Morpho API does not know a vault at ${vault} on any of the ${deps.providers.morphoChains.ids.length} chains it indexes. If it is on another chain, pass the chain id explicitly.`);
     // API does not know it: try to identify it from chain state alone

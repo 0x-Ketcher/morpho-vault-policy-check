@@ -108,15 +108,12 @@ const candidates = new Map<string, string>(); // address -> description
 const assets = new Map<string, string>(); // Morpho vault -> its asset, for the Diamond PAU key form
 const factories = new Map<number, Map<string, "v1" | "v2">>(); // chain -> factory -> kind
 for (const chainId of MORPHO_CHAINS) {
-  for (const [q, kind] of [["vaultV2s", "v2"], ["vaults", "v1"]] as const) {
-    for (let skip = 0; ; skip += 500) {
-      const d = await api.gql<any>(`query($c: [Int!], $skip: Int) { r: ${q}(where: { chainId_in: $c }, first: 500, skip: $skip) { items { address name chain { id } factory { address } asset { address } } pageInfo { countTotal } } }`, { c: [chainId], skip });
-      for (const v of d.r.items) {
-        candidates.set(lower(v.address), `Morpho vault "${v.name}" (chain ${v.chain.id})`);
-        if (v.asset?.address) assets.set(lower(v.address), v.asset.address);
-        if (v.factory?.address) (factories.get(chainId) ?? factories.set(chainId, new Map()).get(chainId)!).set(lower(v.factory.address), kind);
-      }
-      if (skip + 500 >= d.r.pageInfo.countTotal) break;
+  for (const [version, kind] of [["v2", "v2"], ["v1.1", "v1"]] as const) {
+    // Morpho's lists carry only the vaults it lists in its app; the factory cross-check below covers the rest
+    for (const v of await api.listedVaults(chainId, version)) {
+      candidates.set(lower(v.vault_address), `Morpho vault "${v.name}" (chain ${chainId})`);
+      if (v.asset_address) assets.set(lower(v.vault_address), v.asset_address);
+      if (v.factory_address) (factories.get(chainId) ?? factories.set(chainId, new Map()).get(chainId)!).set(lower(v.factory_address), kind);
     }
   }
 }
@@ -214,9 +211,9 @@ for (const chainId of [...liveByChain.keys()].sort((a, b) => a - b)) {
     const nm = await reader.read([...new Set(held.map((c) => c.address))].flatMap((a) => [{ key: `${a}:name`, address: a, abi: erc4626Abi as Abi, functionName: "name", args: [] }, { key: `${a}:decimals`, address: a, abi: erc4626Abi as Abi, functionName: "decimals", args: [] }]));
     for (const a of new Set(held.map((c) => c.address))) names[lower(a)] = `${nm[`${a}:name`]?.ok ? nm[`${a}:name`].value : "?"} (${nm[`${a}:decimals`]?.ok ? nm[`${a}:decimals`].value : "?"} decimals)`;
   }
-  console.log(`  chain ${chainId}: ${fs.length} factories, ${events} creation events, ${seen.size} distinct addresses, ${unindexed.length} not indexed as vaults by the API, ${confirmed.length} of those confirmed as vaults by the factory, ${hits.length} with a live deposit key, ${held.length} Prime holding(s)${failed.length ? `; logs failed for ${failed.join(", ")}` : ""}`);
-  for (const a of hits) console.log(`    LIVE DEPOSIT KEY for factory vault the API does not index: ${a}`);
-  for (const c of held) { const [a, p] = c.key.split(":"); const pr = proxies.find((x) => x.address === p)!; console.log(`    holding: ${pr.prime} ${pr.constant} holds ${bal[c.key].value} shares of ${a} ${names[lower(a)]}, a factory vault the API does not index`); }
+  console.log(`  chain ${chainId}: ${fs.length} factories, ${events} creation events, ${seen.size} distinct addresses, ${unindexed.length} not in Morpho's vault lists, ${confirmed.length} of those confirmed as vaults by the factory, ${hits.length} with a live deposit key, ${held.length} Prime holding(s)${failed.length ? `; logs failed for ${failed.join(", ")}` : ""}`);
+  for (const a of hits) console.log(`    LIVE DEPOSIT KEY for factory vault Morpho does not list: ${a}`);
+  for (const c of held) { const [a, p] = c.key.split(":"); const pr = proxies.find((x) => x.address === p)!; console.log(`    holding: ${pr.prime} ${pr.constant} holds ${bal[c.key].value} shares of ${a} ${names[lower(a)]}, a factory vault Morpho does not list`); }
 }
-console.log(`\nresult: ${misses} live Morpho-vault deposit key(s) missing from the list, ${unindexedHits} live deposit key(s) for factory vaults the API does not index, ${unexplained} live key(s) unexplained${gaps.length ? `; NOT COVERED (logs unavailable): ${gaps.join(", ")}` : "; every contract covered"}`);
+console.log(`\nresult: ${misses} live Morpho-vault deposit key(s) missing from the list, ${unindexedHits} live deposit key(s) for factory vaults Morpho does not list, ${unexplained} live key(s) unexplained${gaps.length ? `; NOT COVERED (logs unavailable): ${gaps.join(", ")}` : "; every contract covered"}`);
 process.exit(misses || unindexedHits ? 1 : gaps.length ? 10 : 0); // 1: the list is wrong; 10: the run could not see everything; 0: clean

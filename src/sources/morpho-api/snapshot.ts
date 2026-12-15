@@ -20,9 +20,11 @@ export async function buildApiSnapshot(api: MorphoApi, safeBase: string | undefi
   else await fillV1(api, vault, chainId, snap, notes);
 
   // Sky exposure via API positions of every labeled Prime ALM proxy on this chain
+  const price = await api.price(chainId, snap.asset.address);
   for (const p of labels.byRole("almProxy", chainId)) {
     const pos = await api.position(p.address as Address, vault, chainId, version);
-    snap.exposure.push({ prime: p.prime, almProxy: p.address as Address, almProxyLabel: p.constant, shares: pos?.shares ?? "0", assets: pos?.assets ?? "0", assetsUsd: pos?.assetsUsd ?? 0 });
+    const assets = pos?.assets ?? "0";
+    snap.exposure.push({ prime: p.prime, almProxy: p.address as Address, almProxyLabel: p.constant, shares: pos?.shares ?? "0", assets, assetsUsd: usd(assets, snap.asset.decimals, price) ?? 0 });
   }
   notes.push("Rate limits (Allocation System onboarding) have no Morpho API equivalent; that value is on-chain only.");
 
@@ -56,51 +58,58 @@ async function fillV2(api: MorphoApi, vault: Address, chainId: number, snap: Vau
   const d = await api.vaultV2(vault, chainId);
   if (!d) throw new Error("Morpho API has no Vault V2 at this address on this chain");
   const dec = Number(d.asset?.decimals ?? 0);
-  const price = d.asset?.price?.usd as number | undefined;
+  const price = await api.price(chainId, d.asset.address);
   snap.name = d.name; snap.symbol = d.symbol;
   snap.asset = { address: getAddress(d.asset.address), symbol: d.asset.symbol, decimals: dec };
-  snap.factory = d.factory?.address ? getAddress(d.factory.address) : undefined;
-  snap.factoryVerified = d.factory?.address ? true : null;
+  snap.factory = d.factory_address ? getAddress(d.factory_address) : undefined;
+  snap.factoryVerified = d.factory_address ? true : null;
   notes.push("The Morpho API only indexes vaults deployed by the official factories, so being listed here counts as the API-side factory confirmation.");
-  snap.owner = addr(d.owner?.address); snap.curator = addr(d.curator?.address);
-  snap.sentinels = (d.sentinels ?? []).map((s: { sentinel: { address: string } }) => getAddress(s.sentinel.address));
-  snap.allocators = (d.allocators ?? []).map((a: { allocator: { address: string } }) => getAddress(a.allocator.address));
-  const sigBySelector = new Map<string, string>();
-  for (const f of [...tl.vault, ...tl.informational, ...tl.adapter]) sigBySelector.set(selectorOf(f.function).toLowerCase(), f.function);
-  for (const t of d.timelocks ?? []) {
-    const sig = sigBySelector.get(String(t.selector).toLowerCase()) ?? `${t.functionName}[${t.selector}]`;
-    snap.timelocks[sig] = { selector: t.selector as Hex, seconds: Number(t.duration), abdicated: t.abdicatedAt != null };
+  snap.owner = addr(d.owner); snap.curator = addr(d.curator);
+  snap.sentinels = (d.sentinels ?? []).map((s: { role_address: string }) => getAddress(s.role_address));
+  snap.allocators = (d.allocators ?? []).map((a: { role_address: string }) => getAddress(a.role_address));
+  // the API names each timelocked function; the policy table gives its signature and selector
+  const sigByName = new Map<string, string>();
+  for (const f of [...tl.vault, ...tl.informational]) { const n = f.function.split("(")[0]; if (!sigByName.has(n)) sigByName.set(n, f.function); }
+  const abdicatedByName = new Map<string, boolean>();
+  for (const t of d.governance?.timelocks ?? []) {
+    const sig = sigByName.get(t.function_name);
+    abdicatedByName.set(t.function_name, !!t.is_abdicated);
+    if (!sig) continue; // a function the policy does not list, such as decreaseTimelock
+    snap.timelocks[sig] = { selector: selectorOf(sig) as Hex, seconds: Number(t.timelock_seconds), abdicated: !!t.is_abdicated };
   }
-  snap.fees = { performanceFee: num(d.performanceFee), managementFee: num(d.managementFee), performanceFeeRecipient: opt(d.performanceFeeRecipient), managementFeeRecipient: opt(d.managementFeeRecipient) };
+  if (!d.governance) notes.push("The Morpho API returned no timelocks for this vault (served from its RPC fallback); timelocks are on-chain only in this run.");
+  snap.fees = { performanceFee: wad(d.performance_fee_wad), managementFee: wad(d.management_fee_wad), performanceFeeRecipient: addr(d.performance_fee_recipient), managementFeeRecipient: addr(d.management_fee_recipient) }; // an unset recipient is null here, the zero address on-chain
+  // a gate address is null when unset; its abdication is the abdication of the function that sets it
   snap.gates = {};
-  for (const g of ["receiveSharesGate", "sendSharesGate", "receiveAssetsGate", "sendAssetsGate"]) {
-    const cfg = d.gatesConfig?.[g];
-    if (cfg) snap.gates[g] = { address: addr(cfg.address), abdicated: !!cfg.abdicated };
+  for (const [g, key] of [["receiveSharesGate", "receive_shares"], ["sendSharesGate", "send_shares"], ["receiveAssetsGate", "receive_assets"], ["sendAssetsGate", "send_assets"]] as const) {
+    if (d.gates) snap.gates[g] = { address: addr(d.gates[key]), abdicated: abdicatedByName.get(`set${g[0].toUpperCase()}${g.slice(1)}`) ?? false };
   }
-  snap.totalAssets = d.totalAssets != null ? String(d.totalAssets) : undefined;
-  snap.totalAssetsUsd = num(d.totalAssetsUsd); snap.idleAssetsUsd = num(d.idleAssetsUsd);
-  const adapters: AdapterInfo[] = (d.adapters?.items ?? []).map((a: { address: string; type: string; assetsUsd: number; forceDeallocatePenalty: string }) => ({
-    address: getAddress(a.address), type: a.type, markets: [], assetsUsd: num(a.assetsUsd), forceDeallocatePenalty: a.forceDeallocatePenalty != null ? String(a.forceDeallocatePenalty) : undefined,
-  }));
-  notes.push("Adapter-level timelocks have no Morpho API field; they are on-chain only.");
+  snap.totalAssets = d.state?.total_assets != null ? String(d.state.total_assets) : undefined;
+  snap.totalAssetsUsd = usd(d.state?.total_assets, dec, price); snap.idleAssetsUsd = usd(d.state?.idle_assets, dec, price);
+  const penalty = new Map<string, string>((d.withdrawal?.adapter_penalties ?? []).map((x: { adapter_address: string; penalty_rate_wad: string }) => [x.adapter_address.toLowerCase(), String(x.penalty_rate_wad)]));
+  const adapters: AdapterInfo[] = [];
   const markets: MarketInfo[] = [];
-  for (const item of d.caps?.items ?? []) {
-    if (item.type !== "MarketV1" || item.data?.__typename !== "MarketV1CapData") continue;
-    const m = item.data.market, mp = item.data.marketParams;
-    const id = (m?.marketId ?? mp?.id) as Hex;
-    const alloc = BigInt(item.allocation ?? 0);
-    const adapterAddr = item.data.adapterAddress ? getAddress(item.data.adapterAddress) : undefined;
-    const ad = adapters.find((a) => a.address.toLowerCase() === adapterAddr?.toLowerCase());
-    if (ad && !ad.markets.includes(id)) ad.markets.push(id);
-    markets.push({
-      id, loanToken: addr(mp?.loanToken ?? m?.loanAsset?.address), collateralToken: mp?.collateralToken && mp.collateralToken !== ZERO ? getAddress(mp.collateralToken) : m?.collateralAsset?.address ? getAddress(m.collateralAsset.address) : null,
-      oracle: mp?.oracle && mp.oracle !== ZERO ? getAddress(mp.oracle) : m?.oracle?.address ? getAddress(m.oracle.address) : null, irm: nonZero(mp?.irm ?? m?.irmAddress),
-      lltv: Number(mp?.lltv ?? m?.lltv ?? 0) / 1e18, collateralSymbol: m?.collateralAsset?.symbol, loanSymbol: m?.loanAsset?.symbol,
-      supplyAssets: alloc.toString(), supplyAssetsUsd: price !== undefined ? (Number(alloc) / 10 ** dec) * price : undefined,
-      cap: { absolute: item.absoluteCap != null ? String(item.absoluteCap) : undefined, relative: item.relativeCap != null ? String(item.relativeCap) : undefined },
-      allocation: alloc.toString(), adapter: adapterAddr, oracleType: m?.oracle?.type, morphoBlue: m?.morphoBlue?.address ? getAddress(m.morphoBlue.address) : undefined,
-    });
+  for (const al of d.allocations?.allocations ?? []) {
+    const adapterAddr = getAddress(al.adapter_address);
+    const ad: AdapterInfo = { address: adapterAddr, type: al.adapter_kind, markets: [], forceDeallocatePenalty: penalty.get(adapterAddr.toLowerCase()) };
+    adapters.push(ad);
+    for (const cap of al.caps ?? []) {
+      if (cap.cap_type === "adapter") { ad.assetsUsd = usd(cap.allocated_assets, dec, price); continue; }
+      if (cap.cap_type !== "market_v1" || !cap.market_id) continue;
+      const id = cap.market_id as Hex;
+      if (!ad.markets.includes(id)) ad.markets.push(id);
+      const m = await api.market(chainId, id);
+      const alloc = String(cap.allocated_assets ?? "0");
+      markets.push({
+        id, loanToken: addr(m?.loan_token), collateralToken: nonZero(m?.collateral_token), oracle: nonZero(m?.oracle_address), irm: nonZero(m?.irm_address),
+        lltv: Number(m?.lltv_wad ?? 0) / 1e18, collateralSymbol: m?.collateral_token ? (await api.token(chainId, m.collateral_token))?.symbol : undefined, loanSymbol: snap.asset.symbol,
+        supplyAssets: alloc, supplyAssetsUsd: usd(alloc, dec, price),
+        cap: { absolute: cap.absolute_cap != null ? String(cap.absolute_cap) : undefined, relative: cap.relative_cap_wad != null ? String(cap.relative_cap_wad) : undefined },
+        allocation: alloc, adapter: adapterAddr,
+      });
+    }
   }
+  notes.push("Adapter-level timelocks have no Morpho API field; they are on-chain only.");
   snap.adapters = adapters; snap.markets = markets;
 }
 
@@ -108,25 +117,26 @@ async function fillV2(api: MorphoApi, vault: Address, chainId: number, snap: Vau
 async function fillV1(api: MorphoApi, vault: Address, chainId: number, snap: VaultSnapshot, notes: string[]) {
   const d = await api.vaultV1(vault, chainId);
   if (!d) throw new Error("Morpho API has no MetaMorpho vault at this address on this chain");
-  const s = d.state ?? {};
+  const dec = Number(d.asset?.decimals ?? 0);
+  const price = await api.price(chainId, d.asset.address);
   snap.name = d.name; snap.symbol = d.symbol;
-  snap.asset = { address: getAddress(d.asset.address), symbol: d.asset.symbol, decimals: Number(d.asset.decimals ?? 0) };
-  snap.factory = d.factory?.address ? getAddress(d.factory.address) : undefined; snap.factoryVerified = d.factory?.address ? true : null;
+  snap.asset = { address: getAddress(d.asset.address), symbol: d.asset.symbol, decimals: dec };
+  snap.factory = d.factory_address ? getAddress(d.factory_address) : undefined; snap.factoryVerified = d.factory_address ? true : null;
   notes.push("The Morpho API only indexes vaults deployed by the official factories, so being listed here counts as the API-side factory confirmation.");
-  snap.owner = addr(s.owner); snap.curator = addr(s.curator); snap.guardian = addr(s.guardian);
-  snap.timelockV1 = Number(s.timelock ?? 0);
-  snap.fees = { feeV1: num(s.fee), feeRecipientV1: opt(s.feeRecipient), skimRecipient: opt(s.skimRecipient) };
-  snap.allocators = (d.allocators ?? []).map((a: { address: string }) => getAddress(a.address));
-  snap.totalAssets = s.totalAssets != null ? String(s.totalAssets) : undefined; snap.totalAssetsUsd = num(s.totalAssetsUsd);
+  snap.owner = addr(d.owner); snap.curator = addr(d.curator); snap.guardian = addr(d.guardian);
+  snap.timelockV1 = Number(d.timelock_seconds ?? 0);
+  snap.fees = { feeV1: wad(d.fee_wad), feeRecipientV1: addr(d.fee_recipient), skimRecipient: addr(d.skim_recipient) };
+  snap.allocators = (d.allocators ?? []).map((a: { role_address: string }) => getAddress(a.role_address));
+  snap.totalAssets = d.state?.total_assets != null ? String(d.state.total_assets) : undefined; snap.totalAssetsUsd = usd(d.state?.total_assets, dec, price);
   const markets: MarketInfo[] = [];
-  for (const al of s.allocation ?? []) {
-    const m = al.market;
+  for (const al of d.allocations?.allocations ?? []) {
+    const m = await api.market(chainId, al.market_id);
+    const supply = String(al.supply_assets ?? "0"), cap = al.supply_cap != null ? String(al.supply_cap) : undefined;
     markets.push({
-      id: m.marketId as Hex, loanToken: addr(m.loanAsset?.address), collateralToken: m.collateralAsset?.address ? getAddress(m.collateralAsset.address) : null,
-      oracle: m.oracle?.address ? getAddress(m.oracle.address) : null, irm: nonZero(m.irmAddress), lltv: Number(m.lltv ?? 0) / 1e18,
-      collateralSymbol: m.collateralAsset?.symbol, loanSymbol: m.loanAsset?.symbol, supplyAssets: String(al.supplyAssets ?? "0"), supplyAssetsUsd: num(al.supplyAssetsUsd),
-      cap: { supplyCap: al.supplyCap != null ? String(al.supplyCap) : undefined, supplyCapUsd: num(al.supplyCapUsd), enabled: al.supplyCap != null && String(al.supplyCap) !== "0" }, oracleType: m.oracle?.type,
-      morphoBlue: m.morphoBlue?.address ? getAddress(m.morphoBlue.address) : undefined,
+      id: al.market_id as Hex, loanToken: addr(m?.loan_token), collateralToken: nonZero(m?.collateral_token), oracle: nonZero(m?.oracle_address), irm: nonZero(m?.irm_address),
+      lltv: Number(m?.lltv_wad ?? 0) / 1e18, collateralSymbol: m?.collateral_token ? (await api.token(chainId, m.collateral_token))?.symbol : undefined, loanSymbol: snap.asset.symbol,
+      supplyAssets: supply, supplyAssetsUsd: usd(supply, dec, price),
+      cap: { supplyCap: cap, supplyCapUsd: usd(cap, dec, price), enabled: cap != null && cap !== "0" },
     });
   }
   snap.markets = markets;
@@ -135,5 +145,8 @@ async function fillV1(api: MorphoApi, vault: Address, chainId: number, snap: Vau
 
 const addr = (a: string | null | undefined): Address => (a ? getAddress(a) : ZERO);
 const nonZero = (a: string | null | undefined): Address | null => (a && a.toLowerCase() !== ZERO ? getAddress(a) : null);
-const opt = (a: string | null | undefined): Address | undefined => (a ? getAddress(a) : undefined);
-const num = (x: unknown): number | undefined => (x === null || x === undefined ? undefined : Number(x));
+/** A WAD-scaled fee as a fraction; the API returns null for a fee that was never set, which reads 0 on-chain. */
+const wad = (x: string | null | undefined): number => (x == null ? 0 : Number(BigInt(x)) / 1e18);
+/** Raw token units to USD with Morpho's price; undefined when either is missing. */
+const usd = (raw: string | number | null | undefined, decimals: number | undefined, price: number | undefined): number | undefined =>
+  raw == null || price === undefined || decimals === undefined ? undefined : (Number(raw) / 10 ** decimals) * price;

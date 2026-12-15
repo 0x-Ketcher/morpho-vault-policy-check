@@ -34,7 +34,7 @@ export function pick<T>(ctx: CheckContext, label: string, extract: (s: VaultSnap
   const a = ctx.a ? extract(ctx.a) : undefined;
   const evidence: Evidence[] = [];
   if (ctx.a) evidence.push({ method: "onchain", label, value: a === undefined ? "n/a" : fmt(a), block: ctx.a.meta.block, source: ctx.a.meta.providers?.[0] });
-  evidence.push({ method: "api", label, value: b === undefined ? "n/a" : fmt(b), source: "blue-api.morpho.org" });
+  evidence.push({ method: "api", label, value: b === undefined ? "n/a" : fmt(b), source: "api.morpho.org" });
   const single = !ctx.a || a === undefined || b === undefined;
   const same = single ? true : opts.tolerance ? opts.tolerance(a as T, b) : norm(a) === norm(b);
   return { value: (ctx.a && a !== undefined ? a : b) as T, a, b, discrepancy: !same, single, evidence };
