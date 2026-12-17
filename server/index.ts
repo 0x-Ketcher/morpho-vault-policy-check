@@ -3,6 +3,7 @@
  * The page never sees the key. The route forwards only a short allow-list of read-only Etherscan calls,
  * accepts requests from the page's own origin only, and rate-limits per client address.
  */
+import { accessPolicy } from "./access.js";
 import express, { type Request, type Response } from "express";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -37,6 +38,14 @@ const app = express();
 app.disable("x-powered-by");
 
 app.get("/api/health", (_req, res) => { res.json({ ok: true, etherscan: !!KEY, limitPerMinute: LIMIT }); });
+
+const hasAccess = accessPolicy(process.env.CF_ACCESS_TEAM, process.env.CF_ACCESS_AUD);
+if (hasAccess) {
+  app.use(async (req, res, next) => {
+    if (await hasAccess(req.get("cf-access-jwt-assertion"))) return next();
+    res.set("Cache-Control", "no-store").status(403).json({ error: "Cloudflare Access required" });
+  });
+}
 
 // the methodology page: README plus the checks and sources documents, served as plain text from the repository itself
 app.get("/methodology", (_req, res) => {
