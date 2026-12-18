@@ -77,4 +77,16 @@ describe("atlas entity per address", () => {
     expect(entityHintFor(allocator, "0x6939A35d32E9bE623e08aA0bceD96D4baC170bB3")).toBe("Gauntlet");
     expect(entityHintFor(allocator, "0x256DaC8fad2788F4182A42cE8F26029F0DEd7cf9")).toBeNull();
   });
+  it("reads role tables, joint holders, and stops an entity before 'through'", async () => {
+    const { entityHintFor } = await import("../src/sources/labels/parse.ts");
+    expect(entityHintFor("| Gauntlet | `0x6a0dC94d80429dd4B03E8838CE8d6BEE725bE39B` |", "0x6a0dC94d80429dd4B03E8838CE8d6BEE725bE39B")).toBe("Gauntlet");
+    expect(entityHintFor("| Soter Labs | `0xAB5710211458FC8d7E0Be628202F47DdbD3F38Eb` |", "0xAB5710211458FC8d7E0Be628202F47DdbD3F38Eb")).toBe("Soter Labs");
+    expect(entityHintFor("| Steakhouse Financial (SteakhouseOperator) | `0xBEEF5F9f39e684CF39e0770fa57a43Fa46a3BEef` |", "0xBEEF5F9f39e684CF39e0770fa57a43Fa46a3BEef")).toBe("Steakhouse Financial");
+    expect(entityHintFor("| Soter Labs and Gauntlet, through the Curator Multisig | `0x256DaC8fad2788F4182A42cE8F26029F0DEd7cf9` |", "0x256DaC8fad2788F4182A42cE8F26029F0DEd7cf9")).toBe("Soter Labs and Gauntlet");
+    expect(entityHintFor("| X Layer ALM Proxy Freezable | `0x9449ed367C60ea757544fd990B57e1C2D0Ec3A94` |", "0x9449ed367C60ea757544fd990B57e1C2D0Ec3A94")).toBeNull();
+    expect(entityHintFor("| Morpho Blue Public Allocator | `0x00b8e1509398ED692C3F326CbAf1694F9A881e27` |", "0x00b8e1509398ED692C3F326CbAf1694F9A881e27")).toBeNull();
+    expect(entityHintFor("The Curator role is held jointly by Soter Labs and Spark through the Curator Multisig at `0x0f963A8A8c01042B69054e787E5763ABbB0646A3`.", "0x0f963A8A8c01042B69054e787E5763ABbB0646A3")).toBe("Soter Labs and Spark");
+    expect(entityHintFor("The Curator role is held jointly by Soter Labs and Gauntlet, through the Curator Multisig at `0x256DaC8fad2788F4182A42cE8F26029F0DEd7cf9`.", "0x256DaC8fad2788F4182A42cE8F26029F0DEd7cf9")).toBe("Soter Labs and Gauntlet");
+    expect(entityHintFor("The Guardian role is held by Operational GovOps Soter Labs through a multisig at `0xf5748bBeFa17505b2F7222B23ae11584932C908B`.", "0xf5748bBeFa17505b2F7222B23ae11584932C908B")).toBe("Operational GovOps Soter Labs");
+  });
 });

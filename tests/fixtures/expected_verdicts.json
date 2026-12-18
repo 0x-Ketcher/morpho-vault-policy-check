@@ -20,9 +20,10 @@
       "expect": {
         "C4": "PASS",
         "C5": "WARN",
-        "C6": "FAIL",
+        "C6": "PASS",
         "C3": "PASS"
-      }
+      },
+      "note": " C6 re-baselined 2026-12-15: Spark's registry now names 0xf574 SOTER_MORPHO_SENTINEL_MULTISIG and the Atlas names Grove's sentinel 0xB597 and the Robinhood curator halves; these September snapshots are graded with today's labels."
     },
     {
       "name": "grove-bbqUSDC Base v1.1",
@@ -42,11 +43,11 @@
       "expect": {
         "C4": "PASS",
         "C5": "WARN",
-        "C6": "FAIL",
+        "C6": "PASS",
         "C3": "PASS",
         "C7": "FAIL"
       },
-      "note": "vault-level timelocks 10d (PASS on Sep 1); adapter timelocks 0d under the Aug 31 rule -> FAIL"
+      "note": "vault-level timelocks 10d (PASS on Sep 1); adapter timelocks 0d under the Aug 31 rule -> FAIL C6 re-baselined 2026-12-15: Spark's registry now names 0xf574 SOTER_MORPHO_SENTINEL_MULTISIG and the Atlas names Grove's sentinel 0xB597 and the Robinhood curator halves; these September snapshots are graded with today's labels."
     },
     {
       "name": "grove-bbqUSDC Eth V2",
@@ -67,9 +68,10 @@
       "expect": {
         "C4": "PASS",
         "C5": "WARN",
-        "C6": "FAIL",
+        "C6": "PASS",
         "C3": "PASS"
-      }
+      },
+      "note": " C6 re-baselined 2026-12-15: Spark's registry now names 0xf574 SOTER_MORPHO_SENTINEL_MULTISIG and the Atlas names Grove's sentinel 0xB597 and the Robinhood curator halves; these September snapshots are graded with today's labels."
     },
     {
       "name": "groveUSDG Robinhood",
@@ -78,9 +80,10 @@
       "expect": {
         "C4": "FAIL",
         "C5": "FAIL",
-        "C6": "FAIL",
+        "C6": "WARN",
         "C3": "WARN"
-      }
+      },
+      "note": " C6 re-baselined 2026-12-15: Spark's registry now names 0xf574 SOTER_MORPHO_SENTINEL_MULTISIG and the Atlas names Grove's sentinel 0xB597 and the Robinhood curator halves; these September snapshots are graded with today's labels."
     },
     {
       "name": "grove-steakUSDG Eth",

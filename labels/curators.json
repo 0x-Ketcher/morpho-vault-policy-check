@@ -1,8 +1,8 @@
 {
  "meta": {
-  "generatedAt": "2026-10-13T13:34:06.422Z",
-  "source": "https://blue-api.morpho.org/graphql",
-  "count": 46
+  "generatedAt": "2026-12-15T17:01:40.391Z",
+  "source": "https://api.morpho.org",
+  "count": 47
  },
  "entries": [
   {
@@ -82,6 +82,10 @@
     },
     {
      "chainId": 1,
+     "address": "0x8e03609ed680B237C7b6f8020472CA0687308b24"
+    },
+    {
+     "chainId": 1,
      "address": "0xBBE0dE9757F93e3306aDBfeBE906AB285EDD13DA"
     },
     {
@@ -152,6 +156,14 @@
     {
      "chainId": 1,
      "address": "0xB83A77677c51aAf6c45b0b64199eAe6938559E5e"
+    },
+    {
+     "chainId": 8453,
+     "address": "0x4687E45bB5518a995913a24BB2816fe2031d74D8"
+    },
+    {
+     "chainId": 8453,
+     "address": "0xB83A77677c51aAf6c45b0b64199eAe6938559E5e"
     }
    ]
   },
@@ -195,37 +207,6 @@
     {
      "chainId": 143,
      "address": "0xB392a71Ce96ecA72CA3B135071038B56553b18f6"
-    }
-   ]
-  },
-  {
-   "id": "avantgarde",
-   "name": "Avantgarde",
-   "verified": true,
-   "addresses": [
-    {
-     "chainId": 1,
-     "address": "0x8257dd8e97aa1e903339e3FF45240162Fe342132"
-    },
-    {
-     "chainId": 1,
-     "address": "0xA2c3BDDfE910dDC8e5FC1B35dBb7766b943143eb"
-    },
-    {
-     "chainId": 8453,
-     "address": "0x8257dd8e97aa1e903339e3FF45240162Fe342132"
-    },
-    {
-     "chainId": 8453,
-     "address": "0xA2c3BDDfE910dDC8e5FC1B35dBb7766b943143eb"
-    },
-    {
-     "chainId": 42161,
-     "address": "0x8257dd8e97aa1e903339e3FF45240162Fe342132"
-    },
-    {
-     "chainId": 42161,
-     "address": "0xA2c3BDDfE910dDC8e5FC1B35dBb7766b943143eb"
     }
    ]
   },
@@ -329,6 +310,14 @@
      "address": "0xb3CF59A5f12cA319861376C5e63Eef4790a42B44"
     },
     {
+     "chainId": 5042,
+     "address": "0x5634520dd1C044fD8E589A7113C2d8f8f279fc24"
+    },
+    {
+     "chainId": 5042,
+     "address": "0xb3CF59A5f12cA319861376C5e63Eef4790a42B44"
+    },
+    {
      "chainId": 8453,
      "address": "0x30988479C2E6a03E7fB65138b94762D41a733458"
     },
@@ -350,7 +339,15 @@
     },
     {
      "chainId": 42161,
+     "address": "0x5634520dd1C044fD8E589A7113C2d8f8f279fc24"
+    },
+    {
+     "chainId": 42161,
      "address": "0x72882eb5D27C7088DFA6DDE941DD42e5d184F0ef"
+    },
+    {
+     "chainId": 42161,
+     "address": "0xb3CF59A5f12cA319861376C5e63Eef4790a42B44"
     },
     {
      "chainId": 747474,
@@ -378,6 +375,21 @@
     {
      "chainId": 137,
      "address": "0xCC3E7c85Bb0EE4f09380e041fee95a0caeDD4a02"
+    }
+   ]
+  },
+  {
+   "id": "damm-capital",
+   "name": "DAMM Capital",
+   "verified": true,
+   "addresses": [
+    {
+     "chainId": 42161,
+     "address": "0x43d4d35522E8c1Baf9394BFBb285B3dA23D627C9"
+    },
+    {
+     "chainId": 42161,
+     "address": "0x864D311823e2BD71A910b3e82FDEA72ce935BD81"
     }
    ]
   },
@@ -537,6 +549,14 @@
      "address": "0xA13094eCEd689b7419BAbA12851374424c1486f1"
     },
     {
+     "chainId": 988,
+     "address": "0x42D510eDeb9257f8D920d5B9f5109D95cB22419d"
+    },
+    {
+     "chainId": 988,
+     "address": "0xA13094eCEd689b7419BAbA12851374424c1486f1"
+    },
+    {
      "chainId": 4663,
      "address": "0x42D510eDeb9257f8D920d5B9f5109D95cB22419d"
     },
@@ -600,6 +620,14 @@
      "address": "0x9E33faAE38ff641094fa68c65c2cE600b3410585"
     },
     {
+     "chainId": 196,
+     "address": "0x5a4E19842e09000a582c20A4f524C26Fb48Dd4D0"
+    },
+    {
+     "chainId": 196,
+     "address": "0x9E33faAE38ff641094fa68c65c2cE600b3410585"
+    },
+    {
      "chainId": 988,
      "address": "0x5a4E19842e09000a582c20A4f524C26Fb48Dd4D0"
     },
@@ -630,6 +658,14 @@
     {
      "chainId": 5042,
      "address": "0x9E33faAE38ff641094fa68c65c2cE600b3410585"
+    },
+    {
+     "chainId": 8453,
+     "address": "0x256DaC8fad2788F4182A42cE8F26029F0DEd7cf9"
+    },
+    {
+     "chainId": 8453,
+     "address": "0x5528A5A043F74C2250c0d0983E4633F38395e19F"
     },
     {
      "chainId": 8453,
@@ -696,6 +732,14 @@
     {
      "chainId": 143,
      "address": "0xEe7E9bb21D5589BF657b94083dB2fA349a3918C8"
+    },
+    {
+     "chainId": 196,
+     "address": "0x75178137D3B4B9A0F771E0e149b00fB8167BA325"
+    },
+    {
+     "chainId": 196,
+     "address": "0x7e5721b1DdA4E0C975e48bb422Dbd4B7ae2C77C8"
     },
     {
      "chainId": 988,
@@ -841,6 +885,10 @@
     {
      "chainId": 1,
      "address": "0xf8182E5827c06a47A985eC565A3bcd56437a97bE"
+    },
+    {
+     "chainId": 1,
+     "address": "0xFF9394fAd2D05b53F49d24D9d1c7feb9f5138917"
     },
     {
      "chainId": 1,
@@ -1016,6 +1064,29 @@
    ]
   },
   {
+   "id": "re-xyz",
+   "name": "Re",
+   "verified": true,
+   "addresses": [
+    {
+     "chainId": 1,
+     "address": "0x623148242704e653C9D602cf99B7855DD1AC3Ae5"
+    },
+    {
+     "chainId": 1,
+     "address": "0xD669123FEDf67EF37f11e5e084dBeA6240463645"
+    },
+    {
+     "chainId": 143,
+     "address": "0x623148242704e653C9D602cf99B7855DD1AC3Ae5"
+    },
+    {
+     "chainId": 143,
+     "address": "0xD669123FEDf67EF37f11e5e084dBeA6240463645"
+    }
+   ]
+  },
+  {
    "id": "re7-labs",
    "name": "RE7 Labs",
    "verified": true,
@@ -1050,6 +1121,10 @@
     },
     {
      "chainId": 8453,
+     "address": "0xa58f41ddFD3E8e601349DbF5ac0213F614150f0f"
+    },
+    {
+     "chainId": 8453,
      "address": "0xD8B0F4e54a8dac04E0A57392f5A630cEdb99C940"
     },
     {
@@ -1073,6 +1148,10 @@
     },
     {
      "chainId": 143,
+     "address": "0xbBacDCFB9691DFA1066aB29edfcc4A73f6DEf918"
+    },
+    {
+     "chainId": 999,
      "address": "0xbBacDCFB9691DFA1066aB29edfcc4A73f6DEf918"
     },
     {
@@ -1104,6 +1183,14 @@
     },
     {
      "chainId": 4217,
+     "address": "0xe8C9C99EcaD0686A14A00d8521c572281E938008"
+    },
+    {
+     "chainId": 8453,
+     "address": "0x9e396dE3312D373b87F9BD8763fb48184b42aac0"
+    },
+    {
+     "chainId": 8453,
      "address": "0xe8C9C99EcaD0686A14A00d8521c572281E938008"
     }
    ]
@@ -1179,6 +1266,14 @@
      "address": "0xff070333654aaE76A0A77465E4F0fd101C57c03F"
     },
     {
+     "chainId": 196,
+     "address": "0x0f963A8A8c01042B69054e787E5763ABbB0646A3"
+    },
+    {
+     "chainId": 196,
+     "address": "0xCF5af6F53ceC74B791cb4182aC778ca9CD323510"
+    },
+    {
      "chainId": 8453,
      "address": "0x0f963A8A8c01042B69054e787E5763ABbB0646A3"
     },
@@ -1190,12 +1285,16 @@
   },
   {
    "id": "stake-dao",
-   "name": "Stake DAO",
+   "name": "CrossWorlds (by Stake DAO)",
    "verified": true,
    "addresses": [
     {
      "chainId": 1,
      "address": "0xB0552b6860CE5C0202976Db056b5e3Cc4f9CC765"
+    },
+    {
+     "chainId": 1,
+     "address": "0xc80556C2054A3efF93096C35fa769aC8A557f9cE"
     },
     {
      "chainId": 1,
@@ -1212,6 +1311,10 @@
     {
      "chainId": 8453,
      "address": "0xB0552b6860CE5C0202976Db056b5e3Cc4f9CC765"
+    },
+    {
+     "chainId": 8453,
+     "address": "0xc80556C2054A3efF93096C35fa769aC8A557f9cE"
     },
     {
      "chainId": 42161,
@@ -1345,6 +1448,14 @@
      "address": "0x827e86072B06674a077f592A531dcE4590aDeCdB"
     },
     {
+     "chainId": 196,
+     "address": "0x827e86072B06674a077f592A531dcE4590aDeCdB"
+    },
+    {
+     "chainId": 196,
+     "address": "0xfE4B38db318895d0e0175FE2905d0861D54F6F83"
+    },
+    {
      "chainId": 4663,
      "address": "0x337feFE49514fb901eB455A501b8Be76CDeF7660"
     },
@@ -1367,6 +1478,10 @@
     {
      "chainId": 5042,
      "address": "0x5fe1AbFA41018f00B19A01E72Dce1C4361207852"
+    },
+    {
+     "chainId": 5042,
+     "address": "0x827e86072B06674a077f592A531dcE4590aDeCdB"
     },
     {
      "chainId": 5042,

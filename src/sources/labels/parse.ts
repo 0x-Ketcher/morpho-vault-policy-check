@@ -46,6 +46,8 @@ const SEGMENT_RES = [
   // "held by the Gauntlet Sentinel address `0x…`", "and the Soter Labs Vault Sentinel Multisig `0x…`": entity, role words, the noun, then the address itself
   new RegExp(`\\b(?:held by|controlled by|together with|and|with)\\s+(?:the |a |an )?(?!${ROLE_WORD}\\b)${ENTITY_WORDS}(?:\\s+${ROLE_WORD})*\\s+(?:address|[Mm]ultisig|Safe)\\s*(?:at\\s*)?[\`(:]?\\s*$`),
   new RegExp(`held by ${ENTITY} at`),
+  // "The Curator role is held jointly by Soter Labs and Spark through the Curator Multisig at": the pair
+  new RegExp(`held jointly by ${ENTITY},? through`),
   new RegExp(`controlled by ${ENTITY}[.,( ]`),
 ];
 
@@ -64,7 +66,24 @@ export function atlasHints(line: string, heading: string): { roleHint: string | 
  * 0x…, together with a Soter Labs multisig at 0x…"), so the phrase closest before the address wins; a "Role: Entity,"
  * prefix applies to every address on the line when no closer phrase names one. `address` null: the line as a whole.
  */
+/** A role table row, "| Soter Labs | `0x…` |": the first cell names the holder of the address in the second. */
+const TABLE_ROW_RE = /^\s*\|\s*([^|`]+?)\s*\|\s*`?(0x[0-9a-fA-F]{40})`?\s*\|/;
+/** First cells that describe a contract or a role rather than name an entity ("X Layer ALM Proxy Freezable", "Morpho Blue Public Allocator"). */
+const NOT_AN_ENTITY = /\b(proxy|agent|allocator|controller|executor|freezable|contract|relayer|factory|facet|adapter|oracle|vault)\b/i;
+/** "held by Operational GovOps Soter Labs through a multisig at": the entity stops before "through". */
+const tidy = (e: string) => e.replace(/,?\s+through\b.*$/i, "").trim();
+
 export function entityHintFor(line: string, address: string | null): string | null {
+  const row = TABLE_ROW_RE.exec(line);
+  if (row && (!address || row[2].toLowerCase() === address.toLowerCase())) {
+    const cell = tidy(row[1].replace(/\s*\(.*\)\s*$/, "")); // "Steakhouse Financial (SteakhouseOperator)", "Soter Labs and Gauntlet, through the Curator Multisig"
+    return NOT_AN_ENTITY.test(cell) ? null : cell;
+  }
+  const hint = entityHintInProse(line, address);
+  return hint ? tidy(hint) : null;
+}
+
+function entityHintInProse(line: string, address: string | null): string | null {
   const at = address ? line.indexOf(address) : -1;
   const before = at >= 0 ? line.slice(0, at) : line;
   const prev = address ? Math.max(...[...before.matchAll(/0x[0-9a-fA-F]{40}/g)].map((m) => (m.index ?? 0) + 42), 0) : 0;
