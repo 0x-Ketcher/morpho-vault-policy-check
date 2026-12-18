@@ -135,3 +135,7 @@ scripts/                    update and its four steps, the cross-check, fixture 
 tests/                      the 82 tests
 CLAUDE.md                   what an agent needs to know before touching the repository
 ```
+
+## Cloudflare Access
+
+Set both `CF_ACCESS_TEAM` (the team name before `.cloudflareaccess.com`) and `CF_ACCESS_AUD` (the application audience) to require signed Cloudflare Access application tokens on the production server. Only `/api/health` is exempt. Omitting both keeps local and standalone installs unchanged. Partial configuration stops startup.
